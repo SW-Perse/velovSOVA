@@ -1,17 +1,74 @@
-# Règles d'alerte de l'API (S6). Vérifier après chaque modification :
+# Règles SLO de l'API (S6). Vérifier après chaque modification :
 #   docker compose exec prometheus promtool check rules /etc/prometheus/alerts.yml
 #   docker compose restart prometheus
-#
-# Fournie : ApiInjoignable. À écrire au TP6, étape 2 (S6 · 15) :
-#   - la règle d'enregistrement velov:latence_sli:ratio_rate5m (part des /v1/predict sous 200 ms) ;
-#   - LatenceHorsSLO (SLI sous 0,95 pendant 5 min) ;
-#   - Erreurs5xx (plus de 1 % de 5xx sur /v1/predict pendant 5 min).
 groups:
   - name: velov-api
     rules:
+      - record: velov:predict_latency_sli:ratio_rate5m
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{
+            job="velov-api", handler="/v1/predict", method="POST", le="0.2"
+          }[5m]))
+          /
+          sum(rate(http_request_duration_seconds_count{
+            job="velov-api", handler="/v1/predict", method="POST"
+          }[5m]))
+
+      - record: velov:predict_latency_sli:ratio_rate1h
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{
+            job="velov-api", handler="/v1/predict", method="POST", le="0.2"
+          }[1h]))
+          /
+          sum(rate(http_request_duration_seconds_count{
+            job="velov-api", handler="/v1/predict", method="POST"
+          }[1h]))
+
+      - record: velov:predict_latency_sli:burn_rate5m
+        expr: (1 - velov:predict_latency_sli:ratio_rate5m) / 0.05
+
+      - record: velov:predict_latency_sli:burn_rate1h
+        expr: (1 - velov:predict_latency_sli:ratio_rate1h) / 0.05
+
       - alert: ApiInjoignable
         expr: up{job="velov-api"} == 0
         for: 1m
         labels: {severity: page}
         annotations:
           summary: "Prometheus ne joint plus l'API depuis 1 min"
+          description: "Vérifier l'API, le réseau Docker et la configuration de scrape."
+
+      - alert: LatenceHorsSLO
+        expr: velov:predict_latency_sli:ratio_rate5m < 0.95
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Moins de 95 % des prédictions respectent les 200 ms"
+          description: "Le SLI de latence de POST /v1/predict est sous sa cible pendant 5 minutes."
+
+      - alert: Erreurs5xx
+        expr: |
+          sum(rate(http_requests_total{
+            job="velov-api", handler="/v1/predict", method="POST", status="5xx"
+          }[5m]))
+          /
+          sum(rate(http_requests_total{
+            job="velov-api", handler="/v1/predict", method="POST"
+          }[5m]))
+          > 0.01
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Plus de 1 % d'erreurs 5xx sur les prédictions"
+          description: "Vérifier les journaux API et PostgreSQL pour POST /v1/predict."
+
+      - alert: LatencyBurnRate
+        expr: |
+          (velov:predict_latency_sli:burn_rate5m > 14.4)
+          and
+          (velov:predict_latency_sli:burn_rate1h > 14.4)
+        for: 2m
+        labels: {severity: page}
+        annotations:
+          summary: "Le budget d'erreur de latence brûle rapidement"
+          description: "Le burn rate dépasse 14,4 sur les fenêtres 5 min et 1 h."

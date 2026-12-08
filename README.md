@@ -452,5 +452,14 @@ Après avoir créé `.env` à partir des variables documentées, le test vérifi
 
 ## 7. Exigences & déclaration d'usage de l'IA
 
-- **Exigences** : le service couvre les exigences définies dans [`docs/exigences.md`](docs/exigences.md) (S1 à S9, incluant EX-16 à EX-18 pour le TP5).
+- **Exigences** : [`docs/exigences.md`](docs/exigences.md) consolide EX-01 à EX-21 des supports S1 à S6 / TP1 à TP6, avec les preuves attendues.
 - **Usage de l'IA générative** : chaque activité respecte son mode (sans IA, IA déclarée ou IA imposée). En mode IA déclarée (ex. : `scripts/bench_predict.py`, scripts d'automatisation Locust), l'outil utilisé, les demandes formulées ainsi que les vérifications et corrections apportées par le binôme sont consignés dans les commits et le rendu.
+
+## 8. Exploitation et monitoring (S6)
+
+- Procédure de déploiement, rejeu, rapport, vérifications et audit : [`docs/s6-runbook.md`](docs/s6-runbook.md).
+- Carte du modèle et résultats réels du rejeu : [`docs/model_card.md`](docs/model_card.md) et [`evidence/s6-monitoring/monitor-summary.md`](evidence/s6-monitoring/monitor-summary.md).
+- `GET /metrics` expose les compteurs et l'histogramme de latence Prometheus. Les buckets incluent `0.2` seconde pour mesurer le seuil SLO de 200 ms; la route `/metrics` n'est pas comptée elle-même. Le gauge `velov_model_info` identifie la version chargée.
+- `GET /v1/model` retourne les métadonnées du modèle, dont `data.path`. Ce chemin est relatif au dépôt quand le jeu d'entraînement se trouve dans le dépôt; il vaut `null` pour une source externe afin de ne pas publier un chemin local.
+- `POST /v1/predict` et `POST /v1/predict/batch` enregistrent ensemble l'observation et la prédiction dans `predictions`, afin de permettre la comparaison avec l'observation de l'heure suivante. `--gold-db` entraîne directement depuis le fichier DuckDB persistant.
+- `init.sql` initialise le nouveau schéma uniquement quand PostgreSQL crée son volume. Pour un volume existant, appliquer une migration ou le réinitialiser après sauvegarde; le volume PostgreSQL contient aussi la base de métadonnées MLflow.
