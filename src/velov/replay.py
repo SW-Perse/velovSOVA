@@ -39,7 +39,8 @@ SCENARIOS = ("normal", "froid", "demenagement")
 def last_days(df: pd.DataFrame, days: int) -> pd.DataFrame:
     ts = pd.to_datetime(df["timestamp"], utc=True)
     out = df.assign(timestamp=ts)
-    return out[out["timestamp"] > ts.max() - pd.Timedelta(days=days)].copy()
+    # Une observation supplémentaire sert de vérité à la dernière prédiction de la fenêtre.
+    return out[out["timestamp"] > ts.max() - pd.Timedelta(days=days, hours=1)].copy()
 
 
 def apply_scenario(df: pd.DataFrame, scenario: str) -> pd.DataFrame:
@@ -99,6 +100,10 @@ def main() -> None:
 
     df = shift_to_this_week(apply_scenario(last_days(load_table(args.data), args.days), args.scenario))
     verify: str | bool = str(args.cacert) if args.cacert else True
+    prediction_start = df["timestamp"].min()
+    prediction_end = df["timestamp"].max() - pd.Timedelta(hours=1)
+    print(f"Période des prédictions UTC : {prediction_start.isoformat()} -> {prediction_end.isoformat()}")
+    print(f"Observation de vérité finale UTC : {df['timestamp'].max().isoformat()}")
     start = time.perf_counter()
     sent, errors = replay(df, args.url, verify, args.pause)
     print(

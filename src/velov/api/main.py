@@ -19,53 +19,71 @@ import logging
 import os
 import time
 from collections.abc import Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 import joblib
 import pandas as pd
 import psycopg2
 from fastapi import FastAPI, HTTPException, Response
+from prometheus_client import Gauge
+from prometheus_fastapi_instrumentator import Instrumentator
 
-from velov.api.schemas import PredictionRequest, PredictionResponse  # noqa: F401
+from velov.api.schemas import (
+    BatchPredictionRequest,
+    BatchPredictionResponse,
+    PredictionRequest,
+    PredictionResponse,
+)
 from velov.artifacts import METADATA_FILENAME, sha256_of
-from velov.features import FEATURES, add_features  # noqa: F401
+from velov.features import FEATURES, add_features
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("velov.api")
 
 STATE: dict = {"model": None, "metadata": None}
+# Une série par version de modèle servie ; la valeur est toujours 1, l'information est dans le label.
+MODEL_INFO = Gauge("velov_model_info", "Modèle servi", ["model_version"])
 
-def save_prediction(
-    station_id: int,
-    target_timestamp,
-    predicted_bikes: float,
-    model_version: str,
+INSERT_PREDICTION = """
+    INSERT INTO predictions (
+        station_id, observed_at, target_timestamp, capacity, bikes_available,
+        temperature, is_raining, predicted_bikes, model_version
+    )
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+"""
+
+
+def save_predictions(
+    requests: Sequence[PredictionRequest],
+    predictions: Sequence[PredictionResponse],
 ) -> None:
-    """Inserts the generated prediction into the PostgreSQL predictions table."""
+    """Journalise les entrées reçues et les prédictions rendues dans PostgreSQL."""
     db_url = os.getenv("DATABASE_URL")
     if not db_url:
         logger.warning("DATABASE_URL not found, skipping DB insert.")
         return
 
+    rows = [
+        (
+            request.station_id,
+            request.timestamp,
+            prediction.target_timestamp,
+            request.capacity,
+            request.bikes_available,
+            request.temperature,
+            request.is_raining,
+            prediction.predicted_bikes,
+            prediction.model_version,
+        )
+        for request, prediction in zip(requests, predictions, strict=True)
+    ]
     try:
-        with psycopg2.connect(db_url) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO predictions (station_id, target_timestamp, predicted_bikes, model_version)
-                    VALUES (%s, %s, %s, %s);
-                    """,
-                    (
-                        station_id,
-                        target_timestamp.isoformat(),
-                        predicted_bikes,
-                        model_version,
-                    ),
-                )
-                conn.commit()
-    except Exception:
+        with closing(psycopg2.connect(db_url)) as conn, conn, conn.cursor() as cur:
+            cur.executemany(INSERT_PREDICTION, rows)
+    except psycopg2.Error:
         logger.exception("Failed to store prediction in database.")
+        raise
 
 
 def load_model(model_dir: Path) -> tuple[object, dict]:
@@ -87,6 +105,7 @@ async def lifespan(app: FastAPI):
     try:
         STATE["model"], STATE["metadata"] = load_model(model_dir)
         logger.info("Modèle %s chargé", STATE["metadata"]["model_version"])
+        MODEL_INFO.labels(model_version=STATE["metadata"]["model_version"]).set(1)
     except Exception:
         logger.exception("Échec du chargement du modèle depuis %s", model_dir)
     yield
@@ -94,6 +113,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vélo'v availability API", version="1.0.0", lifespan=lifespan)
+
+Instrumentator(excluded_handlers=["/metrics"]).instrument(
+    app,
+    latency_lowr_buckets=(0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1),
+).expose(app, include_in_schema=False)
 
 
 # TODO 5 [Should] : GET /health -> {"status": "ok"}
@@ -115,6 +139,15 @@ def ready() -> dict[str, str]:
         "status": "ready",
         "model_version": STATE["metadata"]["model_version"],
     }
+
+
+@app.get("/v1/model")
+def model_info() -> dict[str, object]:
+    """Retourne les métadonnées du modèle servi."""
+    if STATE["metadata"] is None:
+        raise HTTPException(status_code=503, detail="Modele non charge")
+    return STATE["metadata"]
+
 
 def _predict(
     requests: Sequence[PredictionRequest],
@@ -176,12 +209,7 @@ def predict(request: PredictionRequest, response: Response) -> PredictionRespons
 
     database_started_at = time.perf_counter()
     prediction = predictions[0]
-    save_prediction(
-        station_id=prediction.station_id,
-        target_timestamp=prediction.target_timestamp,
-        predicted_bikes=prediction.predicted_bikes,
-        model_version=prediction.model_version,
-    )
+    save_predictions([request], [prediction])
     database_ms = (time.perf_counter() - database_started_at) * 1000
     total_ms = (time.perf_counter() - started_at) * 1000
 
@@ -196,6 +224,22 @@ def predict(request: PredictionRequest, response: Response) -> PredictionRespons
         database_ms,
     )
     return prediction
+
+
+@app.post("/v1/predict/batch", response_model=BatchPredictionResponse)
+def predict_batch(batch: BatchPredictionRequest) -> BatchPredictionResponse:
+    """Prédit jusqu'à 1000 observations et les journalise dans une transaction."""
+    if STATE["model"] is None or STATE["metadata"] is None:
+        raise HTTPException(status_code=503, detail="Modele non charge")
+
+    predictions, _ = _predict(
+        batch.items,
+        STATE["model"],
+        STATE["metadata"]["model_version"],
+    )
+    save_predictions(batch.items, predictions)
+    return BatchPredictionResponse(predictions=predictions)
+
 
 # IA utilisée :
 # Gemini pour la gestion des codes d'erreurs (import HTTPException) et pour la correction du format output

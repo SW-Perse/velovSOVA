@@ -9,11 +9,12 @@ TODO 9 [Should] : en ajouter d'autres, par exemple :
   - (Stretch) une station jamais vue à l'entraînement ne fait pas planter l'API
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
-from velov.api.main import app
+from velov.api.main import app, save_predictions
+from velov.api.schemas import PredictionRequest, PredictionResponse
 
 
 def test_predict_valid(client, valid_payload):
@@ -46,6 +47,105 @@ def test_ready_returns_503(tmp_path, monkeypatch):
     with TestClient(app) as c:
         r = c.get("/ready")
         assert r.status_code == 503
+
+
+def test_model_info_returns_metadata(client):
+    r = client.get("/v1/model")
+    assert r.status_code == 200
+    assert r.json()["model_version"] == "0.0.0-test"
+    assert r.json()["data"]["path"] is None
+
+
+def test_model_info_returns_503(tmp_path, monkeypatch):
+    monkeypatch.setenv("MODEL_DIR", str(tmp_path))
+    with TestClient(app) as c:
+        r = c.get("/v1/model")
+        assert r.status_code == 503
+
+
+def test_metrics_exposes_model_and_slo_bucket(client):
+    client.get("/health")
+    metrics = client.get("/metrics").text
+    assert 'velov_model_info{model_version="0.0.0-test"} 1.0' in metrics
+    assert 'le="0.2"' in metrics
+    assert 'handler="/metrics"' not in metrics
+
+
+def test_predict_batch(client, valid_payload):
+    payload = {"items": [valid_payload, {**valid_payload, "station_id": 3}]}
+    r = client.post("/v1/predict/batch", json=payload)
+    assert r.status_code == 200
+    assert len(r.json()["predictions"]) == 2
+    assert {prediction["station_id"] for prediction in r.json()["predictions"]} == {2, 3}
+
+
+def test_save_predictions_persists_inputs_and_closes_connection(monkeypatch, valid_payload):
+    from velov.api import main
+
+    class FakeCursor:
+        def __init__(self):
+            self.query = None
+            self.rows = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+        def executemany(self, query, rows):
+            self.query = query
+            self.rows = list(rows)
+
+    class FakeConnection:
+        def __init__(self):
+            self.cursor_instance = FakeCursor()
+            self.closed = False
+            self.committed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            self.committed = exc_type is None
+            return False
+
+        def cursor(self):
+            return self.cursor_instance
+
+        def close(self):
+            self.closed = True
+
+    request = PredictionRequest.model_validate(valid_payload)
+    prediction = PredictionResponse(
+        station_id=request.station_id,
+        target_timestamp=request.timestamp + timedelta(hours=1),
+        predicted_bikes=10.0,
+        model_version="test",
+    )
+    connection = FakeConnection()
+    monkeypatch.setenv("DATABASE_URL", "postgresql://test")
+    monkeypatch.setattr(main.psycopg2, "connect", lambda _: connection)
+
+    save_predictions([request], [prediction])
+
+    assert "observed_at" in connection.cursor_instance.query
+    assert connection.cursor_instance.rows == [
+        (
+            request.station_id,
+            request.timestamp,
+            prediction.target_timestamp,
+            request.capacity,
+            request.bikes_available,
+            request.temperature,
+            request.is_raining,
+            prediction.predicted_bikes,
+            prediction.model_version,
+        )
+    ]
+    assert connection.committed
+    assert connection.closed
+
 
 # Un champ inconnu renvoie 422 (grâce à extra="forbid")
 def test_predict_rejects_unknown_field(client, valid_payload):

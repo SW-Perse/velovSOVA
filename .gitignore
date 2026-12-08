@@ -14,6 +14,7 @@ mlruns/
 
 # Secrets
 .env
+deploy/env.sh
 
 # Certificats et clés
 certs/
@@ -25,6 +26,9 @@ velov_dbt/.user.yml
 
 # Résultats locaux des campagnes de mesure Locust
 locust-results/
+
+# Sauvegardes locales des bases de données (TP6)
+evidence/s6-backup/
 
 # Fichier d'instructions pour Copilot
 copilot-instructions.md

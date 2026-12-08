@@ -48,6 +48,7 @@ SKOPS_TRUSTED_TYPES = ["sklearn.ensemble._hist_gradient_boosting.predictor.TreeP
 MODEL_LEARNING_RATE = 0.1
 MODEL_MAX_ITER = 200
 PEAK_HOURS = (7, 8, 9, 17, 18, 19)
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 def build_pipeline(seed: int = 42) -> Pipeline:
@@ -107,6 +108,14 @@ def load_table(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, parse_dates=["timestamp"])
 
 
+def repository_relative_data_path(data_path: Path) -> str | None:
+    """Retourne un chemin stable dans le dépôt, sans exposer de chemin local."""
+    try:
+        return data_path.resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return None
+
+
 def train(
     data_path: Path,
     out_dir: Path,
@@ -118,7 +127,7 @@ def train(
     if not data_path.exists():
         raise FileNotFoundError(f"{data_path} introuvable : lancer d'abord `python -m velov.data`")
 
-    raw = pd.read_csv(data_path, parse_dates=["timestamp"])
+    raw = load_table(data_path)
     frame = make_training_frame(raw)
     train_df, test_df = temporal_split(frame, test_days)
 
@@ -173,6 +182,7 @@ def train(
             "end": evaluation_end,
             "days": test_days,
         },
+        "data": {"path": repository_relative_data_path(data_path)},
         "artifact": {"file": MODEL_FILENAME, "sha256": sha256_of(model_path)},
         "data_sha256": sha256_of(data_path),
         "runtime": {
@@ -284,16 +294,8 @@ def main() -> None:
     parser.add_argument("--mlflow", action="store_true", help="journaliser aussi dans MLflow")
     args = parser.parse_args()
 
-    if args.gold_db:
-        gold = load_gold_training_data(args.gold_db)
-        temporary_data = args.gold_db.with_name("gold-training-data.csv")
-        gold.to_csv(temporary_data, index=False)
-        try:
-            metadata = train(temporary_data, args.out, version=args.version, seed=args.seed)
-        finally:
-            temporary_data.unlink(missing_ok=True)
-    else:
-        metadata = train(args.data, args.out, version=args.version, seed=args.seed)
+    data_path = args.gold_db if args.gold_db else args.data
+    metadata = train(data_path, args.out, version=args.version, seed=args.seed)
     m = metadata["metrics"]
     print(f"MAE modèle   : {m['mae_model']:.3f} vélos")
     print(f"MAE baseline : {m['mae_baseline_persistence']:.3f} vélos (persistance)")
