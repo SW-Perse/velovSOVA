@@ -9,8 +9,10 @@ TODO 9 [Should] : en ajouter d'autres, par exemple :
   - (Stretch) une station jamais vue à l'entraînement ne fait pas planter l'API
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from velov.api.main import app, save_predictions
@@ -29,6 +31,20 @@ def test_predict_valid(client, valid_payload):
 def test_predict_rejects_bikes_above_capacity(client, valid_payload):
     r = client.post("/v1/predict", json={**valid_payload, "bikes_available": 25})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("temperature", [float("nan"), float("inf"), float("-inf")])
+def test_predict_rejects_non_finite_temperature(client, valid_payload, temperature):
+    payload = {**valid_payload, "temperature": temperature}
+    response = client.post(
+        "/v1/predict",
+        content=json.dumps(payload, allow_nan=True),
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 422
+    error = response.json()["detail"][0]
+    assert error["loc"] == ["body", "temperature"]
+    assert error["input"] == str(temperature)
 
 
 def test_health_ok(client):

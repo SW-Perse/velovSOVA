@@ -86,7 +86,7 @@ def test_local_mlflow_stack_and_persistence() -> None:
 
     compose = (PROJECT_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "velov_password" not in compose
-    assert "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}" in compose
+    assert "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}" in compose
     evidence.append("Secret configuration: PASS")
 
     _run("docker", "compose", "config", "--quiet")

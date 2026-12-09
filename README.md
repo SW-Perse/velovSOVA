@@ -28,6 +28,8 @@ git checkout -b mon-binome   # travailler sur sa propre branche
 
 ### Installation et lancement local
 
+Avant le premier lancement Docker, copier `.env.example` vers `.env` si necessaire, puis renseigner `POSTGRES_USER`, `POSTGRES_PASSWORD` et `POSTGRES_DB`. Ne jamais committer `.env`. `scripts/compose.py` genere le tag de l'image API `m<version>-<commit court>` depuis `pyproject.toml` et Git. Le modele local reste monte depuis `models/`; voir [ADR-0002](docs/adr/0002-local-model-volume.md).
+
 **Bash**
 
 ```bash
@@ -38,7 +40,7 @@ pip install -e .                     # rend le package velov importable
 
 python -m velov.data                 # génère data/velov_history.csv (simulateur, seed fixe)
 python -m velov.train                # entraîne et écrit models/model.joblib + models/metadata.json
-docker compose up -d                 # démarre PostgreSQL, MLflow et l'API
+python scripts/compose.py up -d --build                 # démarre PostgreSQL, MLflow et l'API
 pytest                               # tests unitaires et API
 uvicorn velov.api.main:app --reload  # API sur http://127.0.0.1:8000/docs (--reload : en dev uniquement)
 ```
@@ -53,7 +55,7 @@ pip install -e .                     # rend le package velov importable
 
 python -m velov.data                 # génère data/velov_history.csv (simulateur, seed fixe)
 python -m velov.train                # entraîne et écrit models/model.joblib + models/metadata.json
-docker compose up -d                 # démarre PostgreSQL, MLflow et l'API
+python scripts/compose.py up -d --build                 # démarre PostgreSQL, MLflow et l'API
 pytest                               # tests unitaires et API
 uvicorn velov.api.main:app --reload  # API sur http://127.0.0.1:8000/docs (--reload : en dev uniquement)
 ```
@@ -162,7 +164,7 @@ Le modèle gold est publié uniquement si son contrat dbt et ses tests passent. 
 
 ## 4. Suivi MLflow, Registre & Promotion (S4)
 
-Après `docker compose up -d`, l'interface MLflow est disponible sur <http://localhost:5000>. PostgreSQL conserve les prédictions de l'API dans `velov_db` et les métadonnées MLflow dans `mlflow` (artefacts dans le volume `mlflow_artifacts`).
+Après `python scripts/compose.py up -d --build`, l'interface MLflow est disponible sur <http://localhost:5000>. PostgreSQL conserve les prédictions de l'API dans `velov_db` et les métadonnées MLflow dans `mlflow` (artefacts dans le volume `mlflow_artifacts`).
 Le service `mlflow-db-init` crée et migre les tables MLflow avant le démarrage du serveur.
 
 ### Entraînement avec journalisation MLflow
@@ -249,7 +251,7 @@ Prérequis : avoir créé `.env` et généré le modèle.
 **Bash**
 
 ```bash
-docker compose up -d --build
+python scripts/compose.py up -d --build
 curl -i http://127.0.0.1:8000/health
 curl -i http://127.0.0.1:8000/ready
 python -m pip install -r requirements-dev.txt
@@ -265,7 +267,7 @@ docker compose down
 **PowerShell**
 
 ```powershell
-docker compose up -d --build
+python scripts/compose.py up -d --build
 Invoke-WebRequest http://127.0.0.1:8000/health
 Invoke-WebRequest http://127.0.0.1:8000/ready
 python -m pip install -r requirements-dev.txt
@@ -401,8 +403,8 @@ La seule modification appliquée est le passage de l'API de un à deux workers U
 **Bash**
 
 ```bash
-docker compose -f docker-compose.yml -f compose.workers.yaml up -d --build api
-api_id=$(docker compose -f docker-compose.yml -f compose.workers.yaml ps -q api)
+python scripts/compose.py -f docker-compose.yml -f compose.workers.yaml up -d --build api
+api_id=$(python scripts/compose.py -f docker-compose.yml -f compose.workers.yaml ps -q api)
 docker update --cpus 2 "$api_id"
 pwsh ./loadtest/paliers.ps1 -HostUrl http://localhost:8000 -ResultsDirectory locust-results/w2
 ```
@@ -410,8 +412,8 @@ pwsh ./loadtest/paliers.ps1 -HostUrl http://localhost:8000 -ResultsDirectory loc
 **PowerShell**
 
 ```powershell
-docker compose -f docker-compose.yml -f compose.workers.yaml up -d --build api
-$apiId = (docker compose -f docker-compose.yml -f compose.workers.yaml ps -q api).Trim()
+python scripts/compose.py -f docker-compose.yml -f compose.workers.yaml up -d --build api
+$apiId = (python scripts/compose.py -f docker-compose.yml -f compose.workers.yaml ps -q api).Trim()
 docker update --cpus 2 $apiId
 .\loadtest\paliers.ps1 -HostUrl http://localhost:8000 -ResultsDirectory locust-results\w2
 ```

@@ -31,7 +31,7 @@ python3 -m venv .venv
 python -m pip install -e . -r requirements-dev.txt -r requirements-monitoring.txt
 python -m velov.train --data data/velov_history.csv --out models
 docker compose config --quiet
-docker compose up -d --build
+python scripts/compose.py up -d --build
 docker compose ps
 ```
 
@@ -79,7 +79,7 @@ Confirmer que le label affiché est `postgres_data`, puis seulement :
 ```bash
 docker compose down
 docker volume rm "$db_volume"
-docker compose up -d --build
+python scripts/compose.py up -d --build
 ```
 
 Cette procédure ne supprime que le volume PostgreSQL. Le volume

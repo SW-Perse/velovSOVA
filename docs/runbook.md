@@ -37,13 +37,13 @@ ce SLO. La mémoire API observée par `docker stats` est passée d'environ 164 M
 Configuration de référence :
 
 ```powershell
-docker compose -f docker-compose.yml up -d --build
+python scripts/compose.py -f docker-compose.yml up -d --build
 ```
 
 Configuration expérimentale 2 workers / 2 coeurs :
 
 ```powershell
-docker compose -f docker-compose.yml -f compose.workers.yaml up -d --build api
+python scripts/compose.py -f docker-compose.yml -f compose.workers.yaml up -d --build api
 $apiId = (docker compose -f docker-compose.yml -f compose.workers.yaml ps -q api).Trim()
 docker update --cpus 2 $apiId
 ```
@@ -99,7 +99,7 @@ base de données :
 
 ```powershell
 docker compose -f docker-compose.yml -f compose.workers.yaml down
-docker compose -f docker-compose.yml up -d --build api
+python scripts/compose.py -f docker-compose.yml up -d --build api
 $apiId = (docker compose -f docker-compose.yml ps -q api).Trim()
 docker update --cpus 1 $apiId
 Invoke-WebRequest http://localhost:8000/health

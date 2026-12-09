@@ -32,7 +32,7 @@ class PredictionRequest(BaseModel):
              (indice : @field_validator("timestamp") et value.astimezone(UTC)). ✓
     """
 
-    model_config = ConfigDict(extra="forbid")  
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     # Paramètre extra="forbid : ValidationError si un champ inconnu est fourni, 
     # renvoie HTTP 422 Unprocessable Entity avec le détail du champ inconnu.
 

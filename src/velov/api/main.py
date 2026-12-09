@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 from collections.abc import Sequence
@@ -25,7 +26,10 @@ from pathlib import Path
 import joblib
 import pandas as pd
 import psycopg2
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from prometheus_client import Gauge
 from prometheus_fastapi_instrumentator import Instrumentator
 
@@ -113,6 +117,25 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Vélo'v availability API", version="1.0.0", lifespan=lifespan)
+
+
+def _json_safe_validation_details(value: object) -> object:
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe_validation_details(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe_validation_details(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    details = _json_safe_validation_details(jsonable_encoder(exc.errors()))
+    return JSONResponse(status_code=422, content={"detail": details})
+
 
 Instrumentator(excluded_handlers=["/metrics"]).instrument(
     app,

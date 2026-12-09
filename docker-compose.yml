@@ -4,31 +4,47 @@ services:
     container_name: velov-db
     restart: always
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?Set POSTGRES_USER in .env} -d ${POSTGRES_DB:?Set POSTGRES_DB in .env}"]
       interval: 5s
       timeout: 5s
       retries: 5
+
+  db-migrate:
+    image: postgres:15-alpine
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+    volumes:
+      - ./init.sql:/migrations/init.sql:ro
+      - ./migrations/001_add_prediction_inputs.sql:/migrations/001_add_prediction_inputs.sql:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/migrations/init.sql", "-f", "/migrations/001_add_prediction_inputs.sql"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
 
   mlflow-db-create:
     image: postgres:15-alpine
     container_name: velov-mlflow-db-create
     environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     command: >
       sh -c "
-      until pg_isready -h db -U ${POSTGRES_USER} -d ${POSTGRES_DB}; do sleep 1; done;
-      if ! psql -h db -U ${POSTGRES_USER} -d ${POSTGRES_DB} -tAc
+      until pg_isready -h db -U ${POSTGRES_USER:?Set POSTGRES_USER in .env} -d ${POSTGRES_DB:?Set POSTGRES_DB in .env}; do sleep 1; done;
+      if ! psql -h db -U ${POSTGRES_USER:?Set POSTGRES_USER in .env} -d ${POSTGRES_DB:?Set POSTGRES_DB in .env} -tAc
       \"SELECT 1 FROM pg_database WHERE datname = 'mlflow'\" | grep -q 1;
-      then psql -h db -U ${POSTGRES_USER} -d ${POSTGRES_DB} -c 'CREATE DATABASE mlflow OWNER ${POSTGRES_USER};';
+      then psql -h db -U ${POSTGRES_USER:?Set POSTGRES_USER in .env} -d ${POSTGRES_DB:?Set POSTGRES_DB in .env} -c 'CREATE DATABASE mlflow OWNER ${POSTGRES_USER:?Set POSTGRES_USER in .env};';
       fi"
     depends_on:
       db:
@@ -39,7 +55,7 @@ services:
     image: velov-mlflow:3.16.1-postgresql
     container_name: velov-mlflow-db-init
     environment:
-      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/mlflow
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/mlflow
     command:
       - sh
       - -c
@@ -57,7 +73,7 @@ services:
     container_name: velov-mlflow
     restart: always
     environment:
-      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/mlflow
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/mlflow
     command: >
       mlflow server --host 0.0.0.0 --port 5000 --workers 2
       --artifacts-destination /mlartifacts
@@ -74,6 +90,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    image: velov-mlops-student-api:${API_IMAGE_TAG:-m1.0.0-local}
     container_name: velov-api
     ports:
       - "8000:8000"
@@ -81,20 +98,20 @@ services:
     command: ["uvicorn", "velov.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
     environment:
       - MLFLOW_TRACKING_URI=http://mlflow:5000
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
     volumes:
       - ./models:/app/models # # Make the model artifact available to the API at runtime
     depends_on:
-      db:
-        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:
   mlflow_artifacts:
 
 # Launch docker compose :
-# docker compose up -d --build
+# python scripts/compose.py up -d --build
 # In bash, to avoid automatic path conversion to Windows format, use the following command:
-# MSYS_NO_PATHCONV=1 docker compose up -d --build
+# MSYS_NO_PATHCONV=1 python scripts/compose.py up -d --build
 # Stop docker compose :
 # docker compose down

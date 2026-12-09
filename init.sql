@@ -11,6 +11,3 @@ CREATE TABLE IF NOT EXISTS predictions (
     model_version VARCHAR(50) NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
-
-CREATE INDEX IF NOT EXISTS idx_predictions_station_observed
-    ON predictions (station_id, observed_at);
