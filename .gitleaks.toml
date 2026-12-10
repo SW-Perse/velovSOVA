@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist false-positive report and Dockerfile exercise artifacts"
+paths = [
+  '''evidence/trivy-report\.json$''',
+  '''exercices/s2_audit/Dockerfile\.ia$''',
+]
