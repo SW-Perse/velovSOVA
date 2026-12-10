@@ -169,7 +169,7 @@ def ready() -> dict[str, str]:
 def model_info() -> dict[str, object]:
     """Retourne les métadonnées du modèle servi."""
     if STATE["metadata"] is None:
-        raise HTTPException(status_code=503, detail="Modele non charge")
+        raise HTTPException(status_code=503, detail="Modèle non chargé")
     return STATE["metadata"]
 
 
@@ -217,7 +217,7 @@ def _predict(
 #   - entree : PredictionRequest ; sortie : PredictionResponse
 #   - construire les features, predire et borner entre 0 et capacity
 #   - target_timestamp = timestamp + 1 h
-#   - 503 si le modele n'est pas charge
+#   - 503 si le modèle n'est pas charge
 @app.post(
     "/v1/predict",
     response_model=PredictionResponse,
@@ -226,7 +226,7 @@ def _predict(
 def predict(request: PredictionRequest, response: Response) -> PredictionResponse:
     """Sert une prediction et expose le temps total de traitement de l'API."""
     if STATE["model"] is None or STATE["metadata"] is None:
-        raise HTTPException(status_code=503, detail="Modele non charge")
+        raise HTTPException(status_code=503, detail="Modèle non chargé")
 
     started_at = time.perf_counter()
     predictions, timings = _predict(
@@ -262,7 +262,7 @@ def predict(request: PredictionRequest, response: Response) -> PredictionRespons
 def predict_batch(batch: BatchPredictionRequest) -> BatchPredictionResponse:
     """Prédit jusqu'à 1000 observations et les journalise dans une transaction."""
     if STATE["model"] is None or STATE["metadata"] is None:
-        raise HTTPException(status_code=503, detail="Modele non charge")
+        raise HTTPException(status_code=503, detail="Modèle non chargé")
 
     predictions, _ = _predict(
         batch.items,
