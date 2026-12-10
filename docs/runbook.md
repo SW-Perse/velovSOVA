@@ -89,32 +89,91 @@ la durée, les paliers et les fichiers CSV/HTML bruts.
 | CPU proche de 100 % par coeur ou supérieur à 200 % avec 2 workers | Vérifier `docker inspect` et `docker stats`; le calcul API est saturé | Ne pas conclure à un gain de débit sans une nouvelle campagne complète |
 | Débit plafonné avec latence croissante | Vérifier les paliers 50, 100 et 150 utilisateurs, puis les logs PostgreSQL et API | Traiter le composant saturé; conserver les rapports comme preuve |
 
-## 6. Clé API absente, invalide ou divulguée
+## 6. Clé API absente, invalide ou compromise
 
 Les routes `/v1/model`, `/v1/predict` et `/v1/predict/batch` exigent
-`X-API-Key`. `/health` et `/ready` ne demandent pas de clé afin de rester
-utilisables par les sondes. Une réponse 401 indique une clé absente ou
-incorrecte ; vérifier que le client utilise la clé actuellement stockée dans
-le gestionnaire de secrets, sans l'écrire dans les journaux, tickets ou
-captures.
+`X-API-Key`. `/health` et `/ready` restent publiques. Une réponse 401 indique
+une clé absente ou invalide ; une clé divulguée doit être considérée comme
+compromise et rotatée, même si aucun usage abusif n'est constaté. Ne jamais
+copier sa valeur dans les journaux, tickets ou preuves.
 
-Si une clé est divulguée ou suspectée compromise :
+### Clé divulguée en clair ou suspectée compromise
 
-1. Créer une nouvelle valeur aléatoire dans AWS Secrets Manager pour
-   `velov/$B/api-key` ; ne pas la copier dans le dépôt ni dans la définition
-   ECS en clair.
-2. Mettre à jour la clé du client autorisé et redéployer le service afin que
-   la nouvelle tâche récupère la version courante du secret.
-3. Vérifier `/ready`, puis tester une requête sans clé (401) et avec la
-   nouvelle clé (200). Confirmer que l'ancienne valeur est rejetée.
-4. Révoquer toute ancienne version inutilisée du secret et consigner la date,
-   les tâches remplacées et le résultat des tests sans consigner la valeur.
-5. Si la clé a été committée, la rotation seule ne suffit pas : suivre le
-   processus de réponse au secret exposé et vérifier l'historique du dépôt.
+- **Symptômes :** des clients reçoivent des 401 après une rotation, ou une clé
+  apparaît dans un commit, un journal ou un terminal partagé.
+- **Diagnostic :** vérifier `/health` et `/ready`, `docker compose ps api`,
+  puis `docker compose logs --tail 100 api`. Vérifier que `.env` contient
+  `API_KEY` sans afficher son contenu et que le client envoie `X-API-Key`.
+- **Actions :** générer une nouvelle valeur aléatoire dans AWS Secret Manager 
+  pour `velov/$B/api-key`.
+  Remplacer `API_KEY` dans le `.env` ignoré par Git, puis mettre à jour les 
+  clients autorisés (par un canal confidentiel si besoin). 
+  Redéployer le service, afin que la nouvelle tâche récupère la version valide
+  du secret.
+  Révoquer toute anienne version inutilisée du secret, et consigner la date, les
+  tâches remplacées, et le résultat des tests, sans jamais consigner la valeur.
+  Si la clé a été commitée : une rotation seule ne suffit pas. il faut suivre le
+  processus de réponse au secret exposé, et vérifier l'historique du dépôt.
+- **Vérification :** `/health` et `/ready` répondent 200 sans clé ; les
+  requêtes sans clé ou avec l'ancienne clé répondent 401 ; une requête avec la
+  nouvelle clé répond 200 via HTTPS. Une requête valide à `/v1/predict` crée
+  une ligne de prédiction dans PostgreSQL.
+- **Escalade :** prévenir la personne responsable de la VM et les clients
+  concernés. Si la clé a été committée ou figure dans des journaux partagés,
+  consigner commit, dates et périmètre sans recopier la valeur ; suivre aussi
+  la procédure de réponse au secret exposé.
 
-Pour les appels locaux, fournir `API_KEY` dans l'environnement avant de
-démarrer Compose ou Locust. Ne jamais utiliser une clé de production dans les
-tests.
+### ECS / AWS Secrets Manager
+
+- **Symptômes :** des clients reçoivent des 401 après une rotation ; ou une
+  tâche s'arrête avec `ResourceInitializationError` mentionnant
+  `secretsmanager`.
+- **Diagnostic :** vérifier l'état des déploiements ECS et la raison d'arrêt
+  des tâches ; contrôler que `API_KEY` est dans `secrets[].valueFrom`, et que
+  le rôle d'exécution peut lire l'ARN exact du secret. Consulter les logs
+  CloudWatch sans afficher la valeur.
+- **Action :** publier une nouvelle version du secret `velov/$B/api-key`,
+  transmettre la nouvelle valeur aux clients autorisés par un canal
+  confidentiel, puis forcer un nouveau déploiement. Créer temporairement la
+  valeur hors du dépôt et la supprimer après la rotation :
+
+  ```bash
+  set -euo pipefail
+  umask 077
+  key_file="$(mktemp)"
+  trap 'rm -f "$key_file"' EXIT
+  openssl rand -hex 32 | tr -d '\r\n' > "$key_file"
+  aws secretsmanager put-secret-value \
+    --secret-id "velov/$B/api-key" \
+    --secret-string "file://$key_file"
+  ```
+
+  Mettre à jour le stockage des clients par un canal confidentiel sans
+  afficher la valeur. Garder le fichier temporaire privé jusqu'à la fin, puis
+  forcer le déploiement et supprimer la copie :
+
+  ```bash
+  aws ecs update-service --cluster "velov-$B" --service api \
+    --force-new-deployment
+  rm -f "$key_file"
+  trap - EXIT
+  ```
+
+  Les tâches existantes ne rechargent pas le secret : les nouvelles tâches
+  doivent démarrer avec la version courante. Mettre à jour les clients depuis
+  le canal confidentiel avant de supprimer la copie temporaire.
+- **Vérification :** confirmer une tâche saine et `/ready` en 200 ; tester
+  sans clé et avec l'ancienne clé (401), puis avec la nouvelle clé (200) via
+  HTTPS. Vérifier que la définition de tâche ne contient pas la valeur en
+  clair dans `environment`.
+- **Escalade :** prévenir le responsable du service et les clients concernés.
+  Pour `ResourceInitializationError`, un refus IAM/SCP ou un problème
+  Secrets Manager, escalader à l'administrateur du compte AWS. Si la clé a été
+  exposée, traiter aussi l'incident comme une fuite de secret et conserver les
+  horodatages et journaux utiles sans inclure sa valeur.
+
+Pour les appels locaux et Locust, utiliser uniquement une clé de test, jamais
+la clé de production VM ou cloud.
 
 Les mesures brutes de la campagne 2 workers / 2 coeurs sont dans
 `evidence/tp5-saturation-w2/` et `evidence/tp5-api-stats-w2.txt`.

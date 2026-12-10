@@ -89,9 +89,15 @@ observé à l'instant t.
 - Une dérive de saison, d'usage, de capacité ou de météo peut invalider les
   résultats historiques. Une alerte de dérive déclenche une analyse ; elle ne
   prouve pas à elle seule une baisse de qualité.
-- Les données utilisées sont des observations agrégées par station et heure,
-  avec météo. Aucun champ de donnée personnelle n'est présent dans le contrat
-  ou le jeu de référence décrit ici.
+- Le pipeline actuel utilise des observations agrégées par station et heure
+  avec météo ; il ne collecte ni identifiant d'abonné ni trajet individuel et
+  ne traite donc pas de donnée personnelle connue dans ce périmètre.
+- Si des trajets d'abonnés entraient dans le pipeline, les traces de
+  déplacement pourraient permettre d'identifier des personnes. Leur
+  intégration serait suspendue jusqu'à une revue de finalité et de base
+  juridique, de minimisation/agrégation, de pseudonymisation, de rétention,
+  d'accès et d'impact sur la vie privée ; la présente fiche et l'évaluation
+  des risques devraient alors être révisées.
 - Pas de réentraînement automatique ni de seuil de dérive automatique
   configuré dans cette livraison.
 
@@ -117,6 +123,5 @@ observé à l'instant t.
 - En déploiement ECS, `API_KEY` est injectée depuis AWS Secrets Manager au
   démarrage de la tâche ; elle n'est pas inscrite en clair dans la définition
   de tâche ou l'image.
-- Le contrat et le jeu de référence décrits dans cette fiche ne contiennent
-  pas de données personnelles. Cette observation ne remplace pas une revue
-  des données ajoutées ultérieurement.
+- Le périmètre actuel et les conditions d'une éventuelle intégration de
+  données personnelles sont décrits à la section 6.

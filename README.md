@@ -89,7 +89,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/v1/predict `
 ```
 
 Ne pas committer la clé locale. Le déploiement ECS utilise AWS Secrets Manager ;
-voir [le runbook](docs/runbook.md) et [l'ADR de sécurité](docs/adr/0004-api-key-secrets-manager.md).
+voir [le runbook](docs/runbook.md) et [l'ADR de sécurité](docs/adr/0004-securite.md).
 
 ---
 
@@ -475,3 +475,64 @@ Après avoir créé `.env` à partir des variables documentées, le test vérifi
 - `GET /v1/model` retourne les métadonnées du modèle, dont `data.path`. Ce chemin est relatif au dépôt quand le jeu d'entraînement se trouve dans le dépôt; il vaut `null` pour une source externe afin de ne pas publier un chemin local.
 - `POST /v1/predict` et `POST /v1/predict/batch` enregistrent ensemble l'observation et la prédiction dans `predictions`, afin de permettre la comparaison avec l'observation de l'heure suivante. `--gold-db` entraîne directement depuis le fichier DuckDB persistant.
 - `init.sql` initialise le nouveau schéma uniquement quand PostgreSQL crée son volume. Pour un volume existant, appliquer une migration ou le réinitialiser après sauvegarde; le volume PostgreSQL contient aussi la base de métadonnées MLflow.
+
+## 9. Sécurité du déploiement AWS (TP8)
+
+Vérifications effectuées le 10 décembre 2026 pour `B=b10`, région `eu-north-1`,
+bucket `velov-models-b10` et rôle `arn:aws:iam::038323433736:role/velov-task-b10`.
+
+### Permissions du rôle de tâche
+
+La simulation IAM incluant `aws:RequestedRegion=eu-north-1` confirme l'accès en
+lecture au préfixe du modèle, sans autoriser l'écriture ou la suppression :
+
+```text
+s3:GetObject:    allowed
+s3:PutObject:    implicitDeny
+s3:DeleteObject: implicitDeny
+```
+
+### Protections du bucket
+
+`GetPublicAccessBlock` confirme les quatre protections actives ; `GetBucketVersioning`
+confirme que le versionnement est activé :
+
+```json
+{
+  "BlockPublicAcls": true,
+  "IgnorePublicAcls": true,
+  "BlockPublicPolicy": true,
+  "RestrictPublicBuckets": true
+}
+```
+
+```json
+{
+  "Status": "Enabled"
+}
+```
+
+La policy attachée à `velov-models-b10` refuse le transport non chiffré. La
+simulation IAM avec `aws:SecureTransport=false` a renvoyé `explicitDeny` depuis
+`ResourcePolicy` / `DenyInsecureTransport`. Cette preuve utilise le simulateur
+IAM plutôt qu'une requête AWS CLI signée envoyée en HTTP.
+
+Extrait de la policy appliquée (modèle : [`deploy/s3/bucket-policy.json`](deploy/s3/bucket-policy.json)) :
+
+```json
+{
+  "Sid": "DenyInsecureTransport",
+  "Effect": "Deny",
+  "Principal": "*",
+  "Action": "s3:*",
+  "Resource": [
+    "arn:aws:s3:::velov-models-b10",
+    "arn:aws:s3:::velov-models-b10/*"
+  ],
+  "Condition": {
+    "Bool": {
+      "aws:SecureTransport": "false"
+    }
+  }
+}
+```
