@@ -108,3 +108,15 @@ observé à l'instant t.
   [runbook S6](s6-runbook.md).
 - Les alias et l'état courant du Model Registry doivent être vérifiés avant
   toute promotion ou livraison.
+
+## 8. Sécurité et confidentialité
+
+- Les routes `/v1/model`, `/v1/predict` et `/v1/predict/batch` exigent
+  l'en-tête `X-API-Key`. `/health` et `/ready` restent accessibles sans clé
+  pour les contrôles de santé.
+- En déploiement ECS, `API_KEY` est injectée depuis AWS Secrets Manager au
+  démarrage de la tâche ; elle n'est pas inscrite en clair dans la définition
+  de tâche ou l'image.
+- Le contrat et le jeu de référence décrits dans cette fiche ne contiennent
+  pas de données personnelles. Cette observation ne remplace pas une revue
+  des données ajoutées ultérieurement.

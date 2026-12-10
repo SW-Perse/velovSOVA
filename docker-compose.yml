@@ -99,6 +99,7 @@ services:
     environment:
       - MLFLOW_TRACKING_URI=http://mlflow:5000
       - DATABASE_URL=postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      - API_KEY=${API_KEY:?Set API_KEY in your environment}
     volumes:
       - ./models:/app/models # # Make the model artifact available to the API at runtime
     depends_on:

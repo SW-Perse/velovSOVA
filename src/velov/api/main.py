@@ -26,7 +26,7 @@ from pathlib import Path
 import joblib
 import pandas as pd
 import psycopg2
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -39,6 +39,7 @@ from velov.api.schemas import (
     PredictionRequest,
     PredictionResponse,
 )
+from velov.api.security import require_key
 from velov.artifacts import METADATA_FILENAME, sha256_of
 from velov.features import FEATURES, add_features
 
@@ -164,7 +165,7 @@ def ready() -> dict[str, str]:
     }
 
 
-@app.get("/v1/model")
+@app.get("/v1/model", dependencies=[Depends(require_key)])
 def model_info() -> dict[str, object]:
     """Retourne les métadonnées du modèle servi."""
     if STATE["metadata"] is None:
@@ -217,7 +218,11 @@ def _predict(
 #   - construire les features, predire et borner entre 0 et capacity
 #   - target_timestamp = timestamp + 1 h
 #   - 503 si le modele n'est pas charge
-@app.post("/v1/predict", response_model=PredictionResponse)
+@app.post(
+    "/v1/predict",
+    response_model=PredictionResponse,
+    dependencies=[Depends(require_key)],
+)
 def predict(request: PredictionRequest, response: Response) -> PredictionResponse:
     """Sert une prediction et expose le temps total de traitement de l'API."""
     if STATE["model"] is None or STATE["metadata"] is None:
@@ -249,7 +254,11 @@ def predict(request: PredictionRequest, response: Response) -> PredictionRespons
     return prediction
 
 
-@app.post("/v1/predict/batch", response_model=BatchPredictionResponse)
+@app.post(
+    "/v1/predict/batch",
+    response_model=BatchPredictionResponse,
+    dependencies=[Depends(require_key)],
+)
 def predict_batch(batch: BatchPredictionRequest) -> BatchPredictionResponse:
     """Prédit jusqu'à 1000 observations et les journalise dans une transaction."""
     if STATE["model"] is None or STATE["metadata"] is None:

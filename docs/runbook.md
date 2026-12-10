@@ -89,10 +89,37 @@ la durée, les paliers et les fichiers CSV/HTML bruts.
 | CPU proche de 100 % par coeur ou supérieur à 200 % avec 2 workers | Vérifier `docker inspect` et `docker stats`; le calcul API est saturé | Ne pas conclure à un gain de débit sans une nouvelle campagne complète |
 | Débit plafonné avec latence croissante | Vérifier les paliers 50, 100 et 150 utilisateurs, puis les logs PostgreSQL et API | Traiter le composant saturé; conserver les rapports comme preuve |
 
+## 6. Clé API absente, invalide ou divulguée
+
+Les routes `/v1/model`, `/v1/predict` et `/v1/predict/batch` exigent
+`X-API-Key`. `/health` et `/ready` ne demandent pas de clé afin de rester
+utilisables par les sondes. Une réponse 401 indique une clé absente ou
+incorrecte ; vérifier que le client utilise la clé actuellement stockée dans
+le gestionnaire de secrets, sans l'écrire dans les journaux, tickets ou
+captures.
+
+Si une clé est divulguée ou suspectée compromise :
+
+1. Créer une nouvelle valeur aléatoire dans AWS Secrets Manager pour
+   `velov/$B/api-key` ; ne pas la copier dans le dépôt ni dans la définition
+   ECS en clair.
+2. Mettre à jour la clé du client autorisé et redéployer le service afin que
+   la nouvelle tâche récupère la version courante du secret.
+3. Vérifier `/ready`, puis tester une requête sans clé (401) et avec la
+   nouvelle clé (200). Confirmer que l'ancienne valeur est rejetée.
+4. Révoquer toute ancienne version inutilisée du secret et consigner la date,
+   les tâches remplacées et le résultat des tests sans consigner la valeur.
+5. Si la clé a été committée, la rotation seule ne suffit pas : suivre le
+   processus de réponse au secret exposé et vérifier l'historique du dépôt.
+
+Pour les appels locaux, fournir `API_KEY` dans l'environnement avant de
+démarrer Compose ou Locust. Ne jamais utiliser une clé de production dans les
+tests.
+
 Les mesures brutes de la campagne 2 workers / 2 coeurs sont dans
 `evidence/tp5-saturation-w2/` et `evidence/tp5-api-stats-w2.txt`.
 
-## 6. Déployer ou revenir à la configuration de référence
+## 7. Déployer ou revenir à la configuration de référence
 
 Pour revenir exactement à 1 worker et 1 coeur, sans modifier le modèle ni la
 base de données :
@@ -116,7 +143,7 @@ La valeur CPU attendue est `1000000000` et la commande doit contenir
 `--workers 1`. Cette procédure ne supprime pas les volumes PostgreSQL ou
 MLflow.
 
-## 7. Contacts et escalade
+## 8. Contacts et escalade
 
 Conserver les rapports Locust, les sorties `docker stats`, le commit et les
 logs associés avant toute escalade.

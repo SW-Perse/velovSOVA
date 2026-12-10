@@ -28,7 +28,7 @@ git checkout -b mon-binome   # travailler sur sa propre branche
 
 ### Installation et lancement local
 
-Avant le premier lancement Docker, copier `.env.example` vers `.env` si necessaire, puis renseigner `POSTGRES_USER`, `POSTGRES_PASSWORD` et `POSTGRES_DB`. Ne jamais committer `.env`. `scripts/compose.py` genere le tag de l'image API `m<version>-<commit court>` depuis `pyproject.toml` et Git. Le modele local reste monte depuis `models/`; voir [ADR-0002](docs/adr/0002-local-model-volume.md).
+Avant le premier lancement Docker, copier `.env.example` vers `.env` si necessaire, puis renseigner `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` et `API_KEY`. Générer une clé locale avec `python -c "import secrets; print(secrets.token_urlsafe(32))"` ; ne jamais committer `.env`. `scripts/compose.py` genere le tag de l'image API `m<version>-<commit court>` depuis `pyproject.toml` et Git. Le modele local reste monte depuis `models/`; voir [ADR-0002](docs/adr/0002-local-model-volume.md).
 
 **Bash**
 
@@ -63,23 +63,33 @@ uvicorn velov.api.main:app --reload  # API sur http://127.0.0.1:8000/docs (--rel
 ### Exemple d'appel à l'API
 
 Le `timestamp` doit obligatoirement contenir un fuseau horaire (`+02:00`, `Z`, ...), sinon erreur 422. Les réponses sont renvoyées et journalisées en UTC.
+Les routes `/v1/model`, `/v1/predict` et `/v1/predict/batch` exigent l'en-tête `X-API-Key` ; `/health` et `/ready` restent publiques. Définir la clé locale dans `.env` avant de lancer Compose :
 
 **Bash**
 
 ```bash
+export API_KEY="<clé locale générée>"
+python scripts/compose.py up -d --build
 curl -X POST http://127.0.0.1:8000/v1/predict \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: $API_KEY" \
   -d '{"station_id": 3, "timestamp": "2026-10-06T08:00:00+02:00", "capacity": 20, "bikes_available": 12, "temperature": 14.5, "is_raining": false}'
 ```
 
 **PowerShell**
 
 ```powershell
+$env:API_KEY = "<clé locale générée>"
+python scripts/compose.py up -d --build
 $body = '{"station_id": 3, "timestamp": "2026-10-06T08:00:00+02:00", "capacity": 20, "bikes_available": 12, "temperature": 14.5, "is_raining": false}'
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/v1/predict `
   -ContentType "application/json" `
+  -Headers @{ "X-API-Key" = $env:API_KEY } `
   -Body $body
 ```
+
+Ne pas committer la clé locale. Le déploiement ECS utilise AWS Secrets Manager ;
+voir [le runbook](docs/runbook.md) et [l'ADR de sécurité](docs/adr/0004-api-key-secrets-manager.md).
 
 ---
 

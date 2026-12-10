@@ -31,6 +31,10 @@ attendue, pas nécessairement une preuve déjà produite pour chaque livraison.
 | EX-19 | Le service n'est joignable qu'en HTTPS, par le proxy. | Depuis le poste, port 8000 fermé ; HTTPS `/ready` répond 200 avec le certificat ; `/metrics` répond 404 ; clé privée absente de Git. | S6, TP6 |
 | EX-20 | Le SLO d'EX-16 est suivi en continu et une alerte prévient quand il est menacé. | Règles SLI/alertes valides avec `promtool`, alerte vérifiée, tableau de bord versionné et provisionné depuis le dépôt. | S6, TP6 |
 | EX-21 | La dérive et l'erreur réelle sont mesurées sur les prédictions journalisées. | Rapport `velov.monitor` commenté, MAE comparée à la persistance sur les vérités à t+1 h et conduite à tenir documentée dans le runbook. | S6, TP6 |
+| EX-22 | Les routes métier de prédiction et de métadonnées exigent une clé API valide ; les sondes restent publiques. | Tests : requête sans clé et clé invalide en 401 ; clé valide en 200 ; `/health` et `/ready` accessibles sans clé. | S8, TP8 |
+| EX-23 | La clé API n'est pas stockée dans le dépôt ni dans la définition de tâche ECS en clair. | Vérifier `secretsmanager:GetSecretValue` à portée de l'ARN exact et l'injection ECS via `secrets[].valueFrom`. | S8, TP8 |
+| EX-24 | Les rôles AWS n'ont que les permissions nécessaires et le bucket refuse le transport non chiffré. | Revue des politiques IAM et de la bucket policy ; `s3:GetObject` limité au préfixe modèles et `s3:ListBucket` au préfixe `models/`. | S8, TP8 |
+| EX-25 | Les ressources temporaires du déploiement sont supprimables dans un ordre documenté et vérifiable. | Dry-run puis procédure de suppression ; conserver une preuve de l'état final AWS sans exposer de secrets. | S8, TP8 |
 
 ## Conventions associées
 

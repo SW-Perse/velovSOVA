@@ -1,5 +1,7 @@
 """Scénario Locust de référence pour mesurer POST /v1/predict."""
 
+import os
+
 from locust import HttpUser, between, task
 
 
@@ -23,6 +25,7 @@ class PredictionUser(HttpUser):
         with self.client.post(
             "/v1/predict",
             json=self.payload,
+            headers={"X-API-Key": os.environ["API_KEY"]},
             name="POST /v1/predict",
             catch_response=True,
         ) as response:

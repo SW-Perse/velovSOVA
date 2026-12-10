@@ -28,6 +28,41 @@ def test_predict_valid(client, valid_payload):
     assert target == datetime(2026, 10, 6, 7, tzinfo=UTC)
 
 
+def test_prediction_requires_api_key(client, valid_payload):
+    response = client.post("/v1/predict", json=valid_payload)
+    assert response.status_code == 200
+
+    client.headers.pop("X-API-Key")
+    response = client.post("/v1/predict", json=valid_payload)
+    assert response.status_code == 401
+    assert client.get("/v1/model").status_code == 401
+
+    client.headers["X-API-Key"] = "test-api-key"
+    response = client.post(
+        "/v1/predict",
+        json=valid_payload,
+        headers={"X-API-Key": "wrong-api-key"},
+    )
+    assert response.status_code == 401
+
+
+def test_prediction_health_endpoints_remain_public(client, valid_payload):
+    client.headers.pop("X-API-Key")
+    health = client.get("/health")
+    ready = client.get("/ready")
+    assert health.status_code == 200
+    assert ready.status_code == 200
+
+
+def test_batch_prediction_requires_api_key(client, valid_payload):
+    client.headers.pop("X-API-Key")
+    response = client.post(
+        "/v1/predict/batch",
+        json={"items": [valid_payload]},
+    )
+    assert response.status_code == 401
+
+
 def test_predict_rejects_bikes_above_capacity(client, valid_payload):
     r = client.post("/v1/predict", json={**valid_payload, "bikes_available": 25})
     assert r.status_code == 422
@@ -74,7 +109,8 @@ def test_model_info_returns_metadata(client):
 
 def test_model_info_returns_503(tmp_path, monkeypatch):
     monkeypatch.setenv("MODEL_DIR", str(tmp_path))
-    with TestClient(app) as c:
+    monkeypatch.setenv("API_KEY", "test-api-key")
+    with TestClient(app, headers={"X-API-Key": "test-api-key"}) as c:
         r = c.get("/v1/model")
         assert r.status_code == 503
 
